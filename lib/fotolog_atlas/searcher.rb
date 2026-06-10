@@ -16,6 +16,7 @@ module FotologAtlas
 
       candidate_ids = nil
       distances = {}
+      warnings = []
 
       if parsed[:freetext].any?
         embedder = Embedder.new
@@ -26,9 +27,9 @@ module FotologAtlas
       end
 
       if parsed[:tags].any?
-        fts_query = parsed[:tags].join(" AND ")
-        fts_ids = @db.fts_search(fts_query)
-        candidate_ids = candidate_ids ? (candidate_ids & fts_ids) : fts_ids
+        tag_result = resolve_tag_ids(parsed[:tags])
+        warnings.concat(tag_result[:warnings])
+        candidate_ids = candidate_ids ? (candidate_ids & tag_result[:ids]) : tag_result[:ids]
       end
 
       conditions = { location: parsed[:location], date: parsed[:date] }
@@ -41,9 +42,8 @@ module FotologAtlas
         total = sorted.size
         rows = sorted.slice(offset, PER_PAGE) || []
       else
-        order = candidate_ids ? :shot_at : :shot_at
         total = @db.count_photos(conditions:, ids: candidate_ids)
-        rows = @db.search_photos(conditions:, ids: candidate_ids, order:, limit: PER_PAGE, offset:)
+        rows = @db.search_photos(conditions:, ids: candidate_ids, order: :shot_at, limit: PER_PAGE, offset:)
       end
 
       {
@@ -52,7 +52,8 @@ module FotologAtlas
         page:,
         per_page: PER_PAGE,
         total_pages: (total.to_f / PER_PAGE).ceil,
-        parsed:
+        parsed:,
+        warnings:
       }
     end
 
@@ -60,45 +61,60 @@ module FotologAtlas
       parsed = @parser.parse(query)
       has_filter = parsed.values.any? { |v| v && v != [] && v != {} }
 
-      if has_filter
-        result = search(query, page: 1)
-        # fetch all matching ids
-        total = result[:total]
-        all = if total > PER_PAGE
-          embedder = nil
-          distances = {}
-          candidate_ids = nil
-
-          if parsed[:freetext].any?
-            embedder = Embedder.new
-            text = parsed[:freetext].join(" ")
-            blob = embedder.to_blob(embedder.embed(text))
-            distances = @db.vector_search(blob, limit: 200)
-            candidate_ids = distances.keys
-          end
-
-          if parsed[:tags].any?
-            fts_query = parsed[:tags].join(" AND ")
-            fts_ids = @db.fts_search(fts_query)
-            candidate_ids = candidate_ids ? (candidate_ids & fts_ids) : fts_ids
-          end
-
-          conditions = { location: parsed[:location], date: parsed[:date] }
-
-          if parsed[:freetext].any?
-            rows = @db.search_photos(conditions:, ids: candidate_ids, order: :shot_at, limit: total, offset: 0)
-            rows.sort_by { |r| distances[r["id"]] || Float::INFINITY }
-          else
-            @db.search_photos(conditions:, ids: candidate_ids, order: :shot_at, limit: total, offset: 0)
-          end
-        else
-          result[:photos]
-        end
-        ids = all.map { |r| r["id"] }
-      else
+      unless has_filter
         ids = @db.photo_ids_by_shot_at
+        return adjacent_from(ids, current_id)
       end
 
+      candidate_ids = nil
+      distances = {}
+
+      if parsed[:freetext].any?
+        embedder = Embedder.new
+        text = parsed[:freetext].join(" ")
+        blob = embedder.to_blob(embedder.embed(text))
+        distances = @db.vector_search(blob, limit: 200)
+        candidate_ids = distances.keys
+      end
+
+      if parsed[:tags].any?
+        tag_result = resolve_tag_ids(parsed[:tags])
+        candidate_ids = candidate_ids ? (candidate_ids & tag_result[:ids]) : tag_result[:ids]
+      end
+
+      conditions = { location: parsed[:location], date: parsed[:date] }
+      total = @db.count_photos(conditions:, ids: candidate_ids)
+      rows = @db.search_photos(conditions:, ids: candidate_ids, order: :shot_at, limit: total, offset: 0)
+
+      sorted = if parsed[:freetext].any?
+        rows.sort_by { |r| distances[r["id"]] || Float::INFINITY }
+      else
+        rows
+      end
+
+      adjacent_from(sorted.map { |r| r["id"] }, current_id)
+    end
+
+    private
+
+    def resolve_tag_ids(tags)
+      warnings = []
+      ids = nil
+
+      tags.each do |tag|
+        tag_ids = if tag.length <= 2
+          warnings << "「#{tag}」は2文字以下のため LIKE 検索を使用しています（FTS より低速・広範囲になる場合があります）"
+          @db.tag_like_search(tag)
+        else
+          @db.fts_search(tag)
+        end
+        ids = ids ? (ids & tag_ids) : tag_ids
+      end
+
+      { ids: ids || [], warnings: }
+    end
+
+    def adjacent_from(ids, current_id)
       idx = ids.index(current_id)
       return [nil, nil] unless idx
 

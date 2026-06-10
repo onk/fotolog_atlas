@@ -119,6 +119,14 @@ module FotologAtlas
       rows.map { |r| r["rowid"] || r[0] }
     end
 
+    def tag_like_search(tag)
+      rows = @db.execute(
+        "SELECT id FROM photos WHERE tags LIKE ?",
+        "%#{tag}%"
+      )
+      rows.map { |r| r["id"] || r[0] }
+    end
+
     def search_photos(conditions: {}, ids: nil, order: :shot_at, limit: 20, offset: 0)
       where = ["1=1"]
       params = []
