@@ -1,0 +1,61 @@
+<style>
+  .search-bar { margin: 20px 0; }
+  .search-bar form { display: flex; gap: 8px; }
+  .search-bar input[type=text] { flex: 1; padding: 8px 12px; border: 1px solid #ccc; border-radius: 4px; font-size: 1em; }
+  .search-hint { font-size: 0.8em; color: #888; margin-top: 6px; }
+  .search-hint code { background: #eee; padding: 1px 4px; border-radius: 3px; }
+  .results-info { font-size: 0.9em; color: #666; margin-bottom: 12px; }
+  .photo-list { display: flex; flex-direction: column; gap: 1px; }
+  .photo-row { display: flex; align-items: center; gap: 12px; background: #fff; padding: 8px 12px; border-radius: 4px; cursor: pointer; transition: background 0.1s; }
+  .photo-row:hover { background: #f0f7ff; }
+  .photo-thumb { width: 80px; height: 60px; object-fit: cover; border-radius: 3px; flex-shrink: 0; background: #ddd; }
+  .photo-meta { flex: 1; min-width: 0; }
+  .photo-date { font-size: 0.85em; color: #888; }
+  .photo-location { font-weight: bold; font-size: 0.95em; }
+  .photo-tags { font-size: 0.82em; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pagination { display: flex; align-items: center; gap: 8px; margin-top: 20px; justify-content: center; font-size: 0.9em; }
+  .empty { text-align: center; padding: 60px 20px; color: #999; }
+</style>
+
+<div class="search-bar">
+  <form method="get" action="/">
+    <input type="text" name="q" value="<%= h(@query) %>" placeholder="location:安土 date:2026-05 城" autofocus>
+    <button type="submit" class="btn btn-primary">検索</button>
+  </form>
+  <div class="search-hint">
+    <code>location:地名</code> &nbsp;
+    <code>date:YYYY-MM</code> &nbsp;
+    <code>tag:タグ</code> &nbsp;
+    プレフィックスなしはベクトル検索
+  </div>
+</div>
+
+<% if @total > 0 %>
+  <div class="results-info"><%= @total %> 件 / <%= @total_pages %> ページ</div>
+  <div class="photo-list">
+    <% @photos.each do |photo| %>
+      <div class="photo-row" onclick="location.href='/photos/<%= photo['id'] %><%= @query.empty? ? '' : "?q=#{Rack::Utils.escape_html(Rack::Utils.escape(@query))}" %>'">
+        <img class="photo-thumb" src="/photos/<%= photo['id'] %>/image" loading="lazy" alt="">
+        <div class="photo-meta">
+          <div class="photo-date"><%= photo['shot_at']&.slice(0, 10) %></div>
+          <div class="photo-location"><%= h(photo['location']) %></div>
+          <div class="photo-tags"><%= h(photo['tags']) %></div>
+        </div>
+      </div>
+    <% end %>
+  </div>
+
+  <div class="pagination">
+    <% if @page > 1 %>
+      <a href="?q=<%= Rack::Utils.escape(@query) %>&page=<%= @page - 1 %>" class="btn">&laquo; 前へ</a>
+    <% end %>
+    <span><%= @page %> / <%= @total_pages %></span>
+    <% if @page < @total_pages %>
+      <a href="?q=<%= Rack::Utils.escape(@query) %>&page=<%= @page + 1 %>" class="btn">次へ &raquo;</a>
+    <% end %>
+  </div>
+<% elsif @query.empty? %>
+  <div class="empty">写真がありません。<code>bin/index</code> を実行してインデックスを作成してください。</div>
+<% else %>
+  <div class="empty">「<%= h(@query) %>」に一致する写真がありません。</div>
+<% end %>

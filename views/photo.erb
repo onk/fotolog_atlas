@@ -1,0 +1,158 @@
+<style>
+  .photo-layout { display: flex; gap: 24px; margin-top: 20px; }
+  .photo-image-col { flex: 0 0 auto; max-width: 55%; }
+  .photo-image-col img { max-width: 100%; border-radius: 6px; display: block; }
+  .photo-detail-col { flex: 1; min-width: 0; }
+  .field-group { margin-bottom: 16px; }
+  .field-label { font-size: 0.8em; color: #888; margin-bottom: 4px; }
+  .field-value { font-size: 0.95em; }
+  input[type=text], textarea { width: 100%; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.95em; font-family: inherit; }
+  textarea { resize: vertical; min-height: 80px; }
+  #map { height: 200px; border-radius: 4px; margin-top: 6px; border: 1px solid #ccc; }
+  .tags-container { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .tag-chip { display: inline-flex; align-items: center; gap: 4px; background: #e8f0fe; padding: 3px 8px; border-radius: 12px; font-size: 0.85em; }
+  .tag-chip button { border: none; background: none; cursor: pointer; color: #888; font-size: 0.9em; padding: 0; line-height: 1; }
+  .tag-chip button:hover { color: #cc0000; }
+  .tag-add { display: flex; gap: 6px; margin-top: 8px; }
+  .tag-add input { flex: 1; }
+  .nav-actions { display: flex; gap: 8px; margin-top: 20px; align-items: center; flex-wrap: wrap; }
+  .save-status { font-size: 0.85em; color: #666; }
+  .back-link { font-size: 0.85em; margin-bottom: 12px; display: block; }
+  @media (max-width: 700px) {
+    .photo-layout { flex-direction: column; }
+    .photo-image-col { max-width: 100%; }
+  }
+</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<a class="back-link" href="/<%= @query.empty? ? '' : "?q=#{Rack::Utils.escape_html(Rack::Utils.escape(@query))}" %>">&larr; 一覧に戻る</a>
+
+<div class="photo-layout">
+  <div class="photo-image-col">
+    <img src="/photos/<%= @photo['id'] %>/image" alt="">
+  </div>
+
+  <div class="photo-detail-col">
+    <div class="field-group">
+      <div class="field-label">📅 撮影日時</div>
+      <div class="field-value"><%= h(@photo['shot_at']) %></div>
+    </div>
+
+    <div class="field-group">
+      <div class="field-label">📍 場所</div>
+      <input type="text" id="location" value="<%= h(@photo['location']) %>">
+      <input type="hidden" id="latitude" value="<%= @photo['latitude'] %>">
+      <input type="hidden" id="longitude" value="<%= @photo['longitude'] %>">
+      <div id="map"></div>
+    </div>
+
+    <div class="field-group">
+      <div class="field-label">説明</div>
+      <textarea id="description"><%= h(@photo['description']) %></textarea>
+    </div>
+
+    <div class="field-group">
+      <div class="field-label">タグ</div>
+      <div class="tags-container" id="tags-container"></div>
+      <div class="tag-add">
+        <input type="text" id="tag-input" placeholder="タグを追加">
+        <button class="btn" onclick="addTag()">追加</button>
+      </div>
+    </div>
+
+    <div class="nav-actions">
+      <button class="btn btn-primary" onclick="save()">保存</button>
+      <% if @prev_id %>
+        <a href="/photos/<%= @prev_id %><%= @query.empty? ? '' : "?q=#{Rack::Utils.escape_html(Rack::Utils.escape(@query))}" %>" class="btn">&larr; 前の写真</a>
+      <% end %>
+      <% if @next_id %>
+        <a href="/photos/<%= @next_id %><%= @query.empty? ? '' : "?q=#{Rack::Utils.escape_html(Rack::Utils.escape(@query))}" %>" class="btn">次の写真 &rarr;</a>
+      <% end %>
+      <span class="save-status" id="save-status"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const photoId = <%= @photo['id'] %>;
+let tags = <%= (@photo['tags'] || '').split.to_json %>;
+
+function renderTags() {
+  const c = document.getElementById('tags-container');
+  c.innerHTML = '';
+  tags.forEach((tag, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'tag-chip';
+    chip.innerHTML = `${escHtml(tag)} <button onclick="removeTag(${i})" title="削除">×</button>`;
+    c.appendChild(chip);
+  });
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function removeTag(i) { tags.splice(i, 1); renderTags(); }
+
+function addTag() {
+  const input = document.getElementById('tag-input');
+  const val = input.value.trim();
+  if (val && !tags.includes(val)) { tags.push(val); renderTags(); }
+  input.value = '';
+}
+
+document.getElementById('tag-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); addTag(); }
+});
+
+async function save() {
+  const status = document.getElementById('save-status');
+  status.textContent = '保存中...';
+  const body = {
+    tags,
+    description: document.getElementById('description').value,
+    location: document.getElementById('location').value,
+    latitude: parseFloat(document.getElementById('latitude').value) || null,
+    longitude: parseFloat(document.getElementById('longitude').value) || null,
+  };
+  const res = await fetch(`/photos/${photoId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  status.textContent = res.ok ? '保存しました' : '保存失敗';
+  setTimeout(() => { status.textContent = ''; }, 2000);
+}
+
+// Leaflet map
+const lat = parseFloat(document.getElementById('latitude').value) || 35.0;
+const lng = parseFloat(document.getElementById('longitude').value) || 135.0;
+const zoom = document.getElementById('latitude').value ? 13 : 5;
+const map = L.map('map').setView([lat, lng], zoom);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors'
+}).addTo(map);
+
+let marker = null;
+if (document.getElementById('latitude').value) {
+  marker = L.marker([lat, lng]).addTo(map);
+}
+
+map.on('click', async (e) => {
+  const { lat, lng } = e.latlng;
+  if (marker) { marker.setLatLng([lat, lng]); } else { marker = L.marker([lat, lng]).addTo(map); }
+  document.getElementById('latitude').value = lat;
+  document.getElementById('longitude').value = lng;
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=ja`,
+      { headers: { 'User-Agent': 'FotologAtlas/1.0' } }
+    );
+    const data = await res.json();
+    document.getElementById('location').value = data.display_name || '';
+  } catch(e) {}
+});
+
+renderTags();
+</script>

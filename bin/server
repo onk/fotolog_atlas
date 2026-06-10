@@ -1,0 +1,13 @@
+#!/usr/bin/env ruby
+$LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+
+require "dotenv/load"
+require "fotolog_atlas/app"
+
+photos_dir = ENV["FOTOLOG_PHOTOS_DIR"]
+if photos_dir.nil? || photos_dir.strip.empty?
+  STDERR.puts "ERROR: FOTOLOG_PHOTOS_DIR is not set. Please configure it in .env"
+  exit 1
+end
+
+FotologAtlas::App.run! port: 4567, bind: "127.0.0.1"
