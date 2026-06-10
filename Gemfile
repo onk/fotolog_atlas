@@ -9,3 +9,6 @@ gem "sinatra-contrib"
 gem "dotenv"
 gem "base64"
 gem "rack"
+
+gem "rackup", "~> 2.3"
+gem "puma", "~> 8.0"
