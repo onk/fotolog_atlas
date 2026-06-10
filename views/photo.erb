@@ -18,6 +18,12 @@
   .nav-actions { display: flex; gap: 8px; margin-top: 20px; align-items: center; flex-wrap: wrap; }
   .save-status { font-size: 0.85em; color: #666; }
   .back-link { font-size: 0.85em; margin-bottom: 12px; display: block; }
+  .similar-section { margin-top: 32px; }
+  .similar-section h2 { font-size: 0.9em; color: #888; margin-bottom: 10px; }
+  .similar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+  .similar-thumb { display: block; aspect-ratio: 4/3; overflow: hidden; border-radius: 4px; background: #ddd; }
+  .similar-thumb img { width: 100%; height: 100%; object-fit: cover; transition: opacity 0.15s; }
+  .similar-thumb:hover img { opacity: 0.8; }
   @media (max-width: 700px) {
     .photo-layout { flex-direction: column; }
     .photo-image-col { max-width: 100%; }
@@ -73,6 +79,19 @@
     </div>
   </div>
 </div>
+
+<% if @similar.any? %>
+<div class="similar-section">
+  <h2>類似写真</h2>
+  <div class="similar-grid">
+    <% @similar.each do |s| %>
+      <a class="similar-thumb" href="/photos/<%= s['id'] %><%= @query.empty? ? '' : "?q=#{Rack::Utils.escape_html(Rack::Utils.escape(@query))}" %>">
+        <img src="/photos/<%= s['id'] %>/image" loading="lazy" alt="<%= h(s['location']) %>">
+      </a>
+    <% end %>
+  </div>
+</div>
+<% end %>
 
 <script>
 const photoId = <%= @photo['id'] %>;

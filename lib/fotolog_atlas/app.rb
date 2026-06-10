@@ -40,6 +40,7 @@ module FotologAtlas
       halt 404, "Not found" unless @photo
       @query = params[:q].to_s.strip
       @prev_id, @next_id = searcher.adjacent_ids(@photo["id"], @query)
+      @similar = db.similar_photos(@photo["id"])
       erb :photo
     end
 

@@ -111,6 +111,30 @@ module FotologAtlas
       rows.each_with_object({}) { |r, h| h[r["rowid"] || r[0]] = r["distance"] || r[1] }
     end
 
+    def similar_photos(id, limit: 7)
+      blob = @db.get_first_value("SELECT embedding FROM vec_photos WHERE rowid = ?", id)
+      return [] unless blob
+
+      rows = @db.execute(
+        "SELECT rowid, distance FROM vec_photos WHERE embedding MATCH ? AND k = ?",
+        [blob, limit + 1]
+      )
+      similar_ids = rows
+        .map { |r| [r["rowid"] || r[0], r["distance"] || r[1]] }
+        .reject { |rowid, _| rowid == id }
+        .first(limit)
+        .map { |rowid, _| rowid }
+
+      return [] if similar_ids.empty?
+
+      placeholders = similar_ids.map { "?" }.join(",")
+      photos = @db.execute(
+        "SELECT * FROM photos WHERE id IN (#{placeholders})",
+        similar_ids
+      )
+      photos.sort_by { |p| similar_ids.index(p["id"]) }
+    end
+
     def fts_search(tag_query)
       rows = @db.execute(
         "SELECT rowid FROM photos_fts WHERE tags MATCH ?",
