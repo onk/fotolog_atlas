@@ -54,9 +54,12 @@ module FotologAtlas
       SQL
     end
 
-    def exists?(path)
-      row = @db.get_first_value("SELECT id FROM photos WHERE path = ?", path)
-      !row.nil?
+    def photo_id_for(path)
+      @db.get_first_value("SELECT id FROM photos WHERE path = ?", path)
+    end
+
+    def embedding_exists?(id)
+      @db.get_first_value("SELECT rowid FROM vec_photos WHERE rowid = ?", id) ? true : false
     end
 
     def insert_photo(attrs)

@@ -19,48 +19,61 @@ db = FotologAtlas::Database.new(db_path)
 tagger = FotologAtlas::Tagger.new
 embedder = FotologAtlas::Embedder.new
 
-files = Dir.glob(File.join(photos_dir, "**", "*.jpg"))
-         .sort
-         .reject { |f| !force && db.exists?(f) }
+files = Dir.glob(File.join(photos_dir, "**", "*.jpg")).sort
 
-puts "#{files.size} files to process (force=#{force})"
-files.each_with_index do |path, i|
-  print "[#{i + 1}/#{files.size}] #{File.basename(path)} ... "
+pending = files.reject do |f|
+  photo_id = db.photo_id_for(f)
+  !force && photo_id && db.embedding_exists?(photo_id)
+end
+
+puts "#{pending.size} files to process (#{files.size} total, force=#{force})"
+
+pending.each_with_index do |path, i|
+  print "[#{i + 1}/#{pending.size}] #{File.basename(path)} ... "
 
   begin
-    result = tagger.analyze(path)
-    shot_at = tagger.shot_at_from(path)
+    photo_id = db.photo_id_for(path)
 
-    attrs = {
-      path:,
-      shot_at:,
-      tags: result[:tags],
-      description: result[:description],
-      location: result[:location],
-      latitude: nil,
-      longitude: nil,
-      scene: result[:scene],
-      raw_json: result[:raw_json]
-    }
+    if force || photo_id.nil?
+      result = tagger.analyze(path)
+      shot_at = tagger.shot_at_from(path)
 
-    id = if force && db.exists?(path)
-      existing = db.find_photo_by_path(path)
-      db.update_photo(existing["id"], attrs)
-      existing["id"]
+      attrs = {
+        path:,
+        shot_at:,
+        tags: result[:tags],
+        description: result[:description],
+        location: result[:location],
+        latitude: nil,
+        longitude: nil,
+        scene: result[:scene],
+        raw_json: result[:raw_json]
+      }
+
+      if photo_id
+        db.update_photo(photo_id, attrs)
+      else
+        photo_id = db.insert_photo(attrs)
+      end
+      print "(tagged) "
     else
-      db.insert_photo(attrs)
+      # photosレコードはあるがembeddingがない → タグ付け済みデータを再利用
+      photo = db.find_photo(photo_id)
+      result = { tags: photo["tags"], description: photo["description"] }
+      print "(embedding only) "
     end
 
     text = [result[:tags], result[:description]].compact.join(" ")
     blob = embedder.to_blob(embedder.embed(text))
-    db.upsert_embedding(id, blob)
+    db.upsert_embedding(photo_id, blob)
 
-    puts "ok (#{result[:scene]})"
+    puts "ok"
   rescue => e
     puts "ERROR: #{e.message}"
+    puts e.backtrace.first(3).join("\n") if ENV["DEBUG"]
   end
 
-  sleep 1.5 unless i == files.size - 1
+  sleep 1.5 unless i == pending.size - 1
 end
 
 puts "Done."

@@ -19,7 +19,7 @@ module FotologAtlas
     PROMPT
 
     def initialize
-      @client = Anthropic::Client.new(api_key: ENV.fetch("ANTHROPIC_API_KEY"))
+      @client = Anthropic::Client.new
       @model = ENV.fetch("ANTHROPIC_MODEL", MODEL_DEFAULT)
     end
 
@@ -27,23 +27,21 @@ module FotologAtlas
       image_data = Base64.strict_encode64(File.binread(path))
       media_type = "image/jpeg"
 
-      response = @client.messages(
-        parameters: {
-          model: @model,
-          max_tokens: 1024,
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "image", source: { type: "base64", media_type:, data: image_data } },
-                { type: "text", text: PROMPT }
-              ]
-            }
-          ]
-        }
+      response = @client.messages.create(
+        model: @model,
+        max_tokens: 1024,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", source: { type: "base64", media_type:, data: image_data } },
+              { type: "text", text: PROMPT }
+            ]
+          }
+        ]
       )
 
-      raw = response.dig("content", 0, "text") || ""
+      raw = response.content[0]&.text || ""
       json_str = raw[/\{.*\}/m] || raw
       parsed = JSON.parse(json_str)
 
